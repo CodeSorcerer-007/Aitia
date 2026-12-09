@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aitia.app.domain.parser.ParsedStackTrace
 import com.aitia.app.domain.parser.StackTraceParser
 import com.google.mlkit.vision.common.InputImage
@@ -75,6 +76,16 @@ fun ScanStackTraceDialog(
     onDismiss: () -> Unit,
     onApplyParsedStackTrace: (ParsedStackTrace, rawText: String) -> Unit
 ) {
+    CameraPermissionGate(title = "Scan Terminal Logs (OCR)", onDismiss = onDismiss) {
+        ScanStackTraceContent(onDismiss = onDismiss, onApplyParsedStackTrace = onApplyParsedStackTrace)
+    }
+}
+
+@Composable
+private fun ScanStackTraceContent(
+    onDismiss: () -> Unit,
+    onApplyParsedStackTrace: (ParsedStackTrace, rawText: String) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -86,6 +97,12 @@ fun ScanStackTraceDialog(
 
     val textRecognizer = remember {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            textRecognizer.close()
+        }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(

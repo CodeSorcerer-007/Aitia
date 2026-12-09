@@ -111,7 +111,7 @@ fun GitHubPrSyncDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "🐙 Remote PR & Issue Sync",
                             fontWeight = FontWeight.Bold,

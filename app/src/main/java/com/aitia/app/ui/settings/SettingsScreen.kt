@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness4
@@ -306,12 +308,22 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(title = "Security & Privacy") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val toggleAppLock: (Boolean) -> Unit = { isChecked ->
+                            haptic.lightTap()
+                            if (isChecked && prefs.appLockPin.isEmpty()) {
+                                showPinSetupDialog = true
+                            } else {
+                                viewModel.setAppLock(isChecked, prefs.appLockPin, prefs.isBiometricEnabled)
+                            }
+                        }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { toggleAppLock(!prefs.isAppLockEnabled) },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "App Lock Protection",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -324,16 +336,10 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Switch(
                                 checked = prefs.isAppLockEnabled,
-                                onCheckedChange = { isChecked ->
-                                    haptic.lightTap()
-                                    if (isChecked && prefs.appLockPin.isEmpty()) {
-                                        showPinSetupDialog = true
-                                    } else {
-                                        viewModel.setAppLock(isChecked, prefs.appLockPin, prefs.isBiometricEnabled)
-                                    }
-                                },
+                                onCheckedChange = toggleAppLock,
                                 colors = SwitchDefaults.colors(checkedThumbColor = AitiaBlue)
                             )
                         }
@@ -345,7 +351,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Change PIN (${prefs.appLockPin.length} digits)",
+                                    text = "Change App Lock PIN",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AitiaBlue,
                                     modifier = Modifier.clickable { showPinSetupDialog = true }
@@ -553,9 +559,10 @@ fun SettingsScreen(
                 text = {
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { if (it.length <= 6) pinInput = it },
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
                         label = { Text("4-6 Digit PIN") },
                         placeholder = { Text("1234") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )

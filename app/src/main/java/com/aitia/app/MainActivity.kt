@@ -5,10 +5,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -29,6 +31,7 @@ import com.aitia.app.domain.model.AppThemeMode
 import com.aitia.app.ui.lock.AppLockScreen
 import com.aitia.app.ui.navigation.AitiaNavHost
 import com.aitia.app.ui.theme.AitiaTheme
+import com.aitia.app.util.SecurityUtil
 import android.annotation.SuppressLint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -38,7 +41,7 @@ import com.aitia.app.data.preferences.UserPreferencesRepository
 
 @SuppressLint("InvalidFragmentVersionForActivityResult")
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var preferencesRepository: UserPreferencesRepository
@@ -72,13 +75,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val scope = rememberCoroutineScope()
-            val preferences by preferencesRepository.userPreferences.collectAsState(
-                initial = com.aitia.app.domain.model.UserPreferences()
-            )
+            val nullablePrefs by preferencesRepository.userPreferences.collectAsState(initial = null)
+            val preferences = nullablePrefs
+
+            if (preferences == null) {
+                // Hold until DataStore emits so cold start respects persisted App Lock state.
+                Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+                    Box(modifier = Modifier.fillMaxSize())
+                }
+                return@setContent
+            }
 
             var isUnlocked by remember { mutableStateOf(!preferences.isAppLockEnabled) }
 
-            // Re-lock if preference changes
+            // Re-sync unlock state if App Lock is disabled in Settings
             LaunchedEffectKey(preferences.isAppLockEnabled) {
                 if (!preferences.isAppLockEnabled) {
                     isUnlocked = true
@@ -127,7 +137,8 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (preferences.isAppLockEnabled && !isUnlocked) {
                         AppLockScreen(
-                            correctPin = preferences.appLockPin.ifEmpty { "1234" },
+                            correctPin = preferences.appLockPin.ifEmpty { SecurityUtil.hashPin("1234") },
+                            isBiometricEnabled = preferences.isBiometricEnabled,
                             onUnlocked = { isUnlocked = true }
                         )
                     } else {

@@ -322,15 +322,22 @@ java.lang.SecurityException: Permission Denial: starting Intent { act=android.me
         )
 
         // Tags
-        val tagCamera = database.tagDao().insertTag(TagEntity(name = "camera", colorHex = "#58A6FF"))
-        val tagPerm = database.tagDao().insertTag(TagEntity(name = "permissions", colorHex = "#F85149"))
-        val tagAndroid15 = database.tagDao().insertTag(TagEntity(name = "android-15", colorHex = "#A371F7"))
-        val tagPerf = database.tagDao().insertTag(TagEntity(name = "performance", colorHex = "#E3B341"))
+        suspend fun getOrCreateTagId(name: String, colorHex: String): Long {
+            val existing = database.tagDao().getTagByName(name)
+            if (existing != null) return existing.id
+            val inserted = database.tagDao().insertTag(TagEntity(name = name, colorHex = colorHex))
+            return if (inserted != -1L) inserted else (database.tagDao().getTagByName(name)?.id ?: -1L)
+        }
 
-        database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagCamera))
-        database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagPerm))
-        database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagAndroid15))
-        database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue2Id, tagPerf))
+        val tagCamera = getOrCreateTagId("camera", "#58A6FF")
+        val tagPerm = getOrCreateTagId("permissions", "#F85149")
+        val tagAndroid15 = getOrCreateTagId("android-15", "#A371F7")
+        val tagPerf = getOrCreateTagId("performance", "#E3B341")
+
+        if (tagCamera > 0) database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagCamera))
+        if (tagPerm > 0) database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagPerm))
+        if (tagAndroid15 > 0) database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue1Id, tagAndroid15))
+        if (tagPerf > 0) database.tagDao().insertIssueTagCrossRef(com.aitia.app.data.local.entity.IssueTagCrossRef(issue2Id, tagPerf))
     }
 
     suspend fun clearAllData() = withContext(Dispatchers.IO) {

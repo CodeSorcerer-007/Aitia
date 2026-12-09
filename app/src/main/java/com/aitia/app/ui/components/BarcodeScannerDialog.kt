@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +47,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
@@ -56,12 +57,29 @@ fun BarcodeScannerDialog(
     onDismiss: () -> Unit,
     onBarcodeScanned: (String) -> Unit
 ) {
+    CameraPermissionGate(title = "Asset / Build Tag Scanner", onDismiss = onDismiss) {
+        BarcodeScannerContent(onDismiss = onDismiss, onBarcodeScanned = onBarcodeScanned)
+    }
+}
+
+@Composable
+private fun BarcodeScannerContent(
+    onDismiss: () -> Unit,
+    onBarcodeScanned: (String) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var scannedValue by remember { mutableStateOf<String?>(null) }
     val barcodeScanner = remember { BarcodeScanning.getClient() }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraExecutor.shutdown()
+            barcodeScanner.close()
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -89,8 +107,10 @@ fun BarcodeScannerDialog(
 
                             imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                 processBarcodeImage(imageProxy, barcodeScanner) { result ->
-                                    if (scannedValue == null) {
-                                        scannedValue = result
+                                    ContextCompat.getMainExecutor(context).execute {
+                                        if (scannedValue == null) {
+                                            scannedValue = result
+                                        }
                                     }
                                 }
                             }

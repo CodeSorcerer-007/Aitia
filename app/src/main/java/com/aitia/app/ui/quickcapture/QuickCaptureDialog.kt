@@ -95,24 +95,29 @@ fun QuickCaptureBottomSheet(
     var showOcrDialog by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    LaunchedEffect(Unit) {
-        // Auto focus title input when modal opens
-        focusRequester.requestFocus()
-    }
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.imePadding()
     ) {
+        LaunchedEffect(Unit) {
+            // Delay 1 frame until sheet content & focusRequester attach inside ModalBottomSheet window
+            kotlinx.coroutines.yield()
+            runCatching { focusRequester.requestFocus() }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .verticalScroll(rememberScrollState())
+                .padding(bottom = 20.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -427,9 +432,22 @@ fun QuickCaptureBottomSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            if (uiState.pendingAttachmentFile != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "📎 Attached: ${uiState.pendingAttachmentFile!!.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF00FF88),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
-            // Save Button
+            Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Save Button pinned above keyboard
             Button(
                 onClick = {
                     if (uiState.title.isNotBlank() && !uiState.isSaving) {
@@ -474,6 +492,7 @@ fun QuickCaptureBottomSheet(
                 onDismiss = { showCameraDialog = false },
                 onImageCaptured = { capturedFile ->
                     showCameraDialog = false
+                    viewModel.setPendingAttachment(capturedFile)
                     if (uiState.title.isBlank()) {
                         viewModel.onTitleChange("Camera Snapshot: ${capturedFile.nameWithoutExtension}")
                     }

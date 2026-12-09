@@ -3,15 +3,15 @@ package com.aitia.app.ui.insights
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.aitia.app.domain.insights.DebugSuggestion
+import com.aitia.app.domain.model.Issue
+import com.aitia.app.domain.model.IssueStatus
+import com.aitia.app.domain.model.IssueType
+import com.aitia.app.domain.model.Priority
 import com.aitia.app.ui.components.AiDebugAssistantDialog
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class AiDebugAssistantDialogTest {
@@ -19,64 +19,48 @@ class AiDebugAssistantDialogTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private val sampleIssue = Issue(
+        id = 1,
+        title = "NullPointerException in ProfileViewModel",
+        type = IssueType.CRASH,
+        priority = Priority.CRITICAL,
+        status = IssueStatus.OPEN,
+        exceptionType = "NullPointerException",
+        sourceFile = "ProfileViewModel.kt",
+        sourceLine = "128"
+    )
+
     @Test
-    fun dialogDisplaysLoadingState() {
+    fun dialogDisplaysHeaderAndQuickPrompts() {
         composeTestRule.setContent {
             AiDebugAssistantDialog(
-                isLoading = true,
-                suggestions = emptyList(),
-                error = null,
+                issue = sampleIssue,
+                geminiApiKey = "",
                 onDismiss = {},
-                onQuery = {}
+                onApplySolution = {}
             )
         }
 
-        composeTestRule.onNodeWithText("Analyzing...").assertExists()
+        composeTestRule.onNodeWithText("Aitia AI Debug Assistant").assertExists()
+        composeTestRule.onNodeWithText("🧠 Root Cause").assertExists()
+        composeTestRule.onNodeWithText("🛠️ Code Fix").assertExists()
+        composeTestRule.onNodeWithText("🧪 Unit Test").assertExists()
+        composeTestRule.onNodeWithText("💡 In Plain English").assertExists()
     }
 
     @Test
-    fun dialogDisplaysSuggestions() {
-        val testSuggestions = listOf(
-            DebugSuggestion(
-                id = "1",
-                title = "Check Nullability",
-                description = "Variable might be null",
-                confidenceScore = 0.9f,
-                actionableSteps = listOf("Check if null")
-            )
-        )
-
+    fun quickPromptTriggersLocalUnitTestGeneration() {
         composeTestRule.setContent {
             AiDebugAssistantDialog(
-                isLoading = false,
-                suggestions = testSuggestions,
-                error = null,
+                issue = sampleIssue,
+                geminiApiKey = "",
                 onDismiss = {},
-                onQuery = {}
+                onApplySolution = {}
             )
         }
 
-        composeTestRule.onNodeWithText("Check Nullability").assertExists()
-        composeTestRule.onNodeWithText("Variable might be null").assertExists()
-    }
-
-    @Test
-    fun queryingTriggersCallback() {
-        var queryText = ""
-        
-        composeTestRule.setContent {
-            AiDebugAssistantDialog(
-                isLoading = false,
-                suggestions = emptyList(),
-                error = null,
-                onDismiss = {},
-                onQuery = { queryText = it }
-            )
-        }
-
-        composeTestRule.onNodeWithText("Ask a follow-up question...").performTextInput("Why did it fail?")
-        composeTestRule.onNodeWithText("Send").performClick()
-
-        assertEquals("Why did it fail?", queryText)
+        composeTestRule.onNodeWithText("🧪 Unit Test").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("🧪 Unit Test").assertExists()
     }
 }

@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -48,9 +49,9 @@ class SettingsViewModelTest {
         settingsRepository = mockk(relaxed = true)
 
         every { preferencesRepository.userPreferences } returns flowOf(UserPreferences())
-        every { settingsRepository.geminiApiKey } returns flowOf("test-gemini-key")
-        every { settingsRepository.githubPat } returns flowOf("test-github-key")
-        every { settingsRepository.defaultGithubRepo } returns flowOf("test/repo")
+        every { settingsRepository.getGeminiApiKey() } returns "test-gemini-key"
+        every { settingsRepository.getGithubPat() } returns "test-github-key"
+        every { settingsRepository.getDefaultRepo() } returns "test/repo"
 
         viewModel = SettingsViewModel(
             preferencesRepository,
@@ -65,30 +66,33 @@ class SettingsViewModelTest {
     @Test
     fun `uiState initially loads with preferences and keys`() = runTest {
         viewModel.uiState.test {
-            val initialState = awaitItem()
-            
-            assertEquals("test-gemini-key", initialState.geminiApiKey)
-            assertEquals("test-github-key", initialState.githubPat)
-            assertEquals("test/repo", initialState.defaultRepo)
-            assertEquals(UserPreferences(), initialState.preferences)
+            var state = awaitItem()
+            if (state.geminiApiKey.isEmpty()) {
+                state = awaitItem()
+            }
+
+            assertEquals("test-gemini-key", state.geminiApiKey)
+            assertEquals("test-github-key", state.githubPat)
+            assertEquals("test/repo", state.defaultRepo)
+            assertEquals(UserPreferences(), state.preferences)
         }
     }
 
     @Test
     fun `updateThemeMode updates repository`() = runTest {
-        viewModel.updateThemeMode(AppThemeMode.DARK)
-        coVerify { preferencesRepository.setThemeMode(AppThemeMode.DARK) }
+        viewModel.setThemeMode(AppThemeMode.DARK_SLATE)
+        coVerify { preferencesRepository.setThemeMode(AppThemeMode.DARK_SLATE) }
     }
 
     @Test
     fun `saveGeminiApiKey calls settings repository`() = runTest {
-        viewModel.saveGeminiApiKey("new-gemini")
-        coVerify { settingsRepository.saveGeminiApiKey("new-gemini") }
+        viewModel.setGeminiApiKey("new-gemini")
+        verify { settingsRepository.setGeminiApiKey("new-gemini") }
     }
 
     @Test
     fun `saveGithubPat calls settings repository`() = runTest {
-        viewModel.saveGithubPat("new-pat")
-        coVerify { settingsRepository.saveGithubPat("new-pat") }
+        viewModel.setGithubPat("new-pat")
+        verify { settingsRepository.setGithubPat("new-pat") }
     }
 }

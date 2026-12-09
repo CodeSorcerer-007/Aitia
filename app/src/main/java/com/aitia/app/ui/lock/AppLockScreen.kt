@@ -1,5 +1,7 @@
 package com.aitia.app.ui.lock
 
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import com.aitia.app.R
 import com.aitia.app.ui.theme.AitiaBlue
 import com.aitia.app.ui.theme.StatusBlocked
@@ -46,12 +52,66 @@ import com.aitia.app.util.rememberHapticFeedback
 @Composable
 fun AppLockScreen(
     correctPin: String,
+    isBiometricEnabled: Boolean = true,
     onUnlocked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var enteredPin by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     val haptic = rememberHapticFeedback()
+
+    // Auto-reject a stalled 4-5 digit wrong PIN after a brief pause so 4-digit users don't have to tap 6 digits to get feedback
+    LaunchedEffect(enteredPin, correctPin) {
+        if (enteredPin.length in 4..5 && SecurityUtil.hashPin(enteredPin) != correctPin) {
+            kotlinx.coroutines.delay(850)
+            haptic.warning()
+            isError = true
+            statusMessage = "Incorrect PIN. Try again."
+            enteredPin = ""
+        }
+    }
+
+    fun triggerBiometricPrompt() {
+        val activity = context as? FragmentActivity
+        if (!isBiometricEnabled || activity == null) {
+            statusMessage = "Biometrics disabled — enter PIN."
+            isError = true
+            return
+        }
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+        val canAuth = BiometricManager.from(context).canAuthenticate(authenticators)
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            statusMessage = "Biometrics unavailable on device — enter PIN."
+            isError = true
+            return
+        }
+        val prompt = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(context),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    haptic.success()
+                    onUnlocked()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED && errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                        statusMessage = errString.toString()
+                        isError = true
+                    }
+                }
+            }
+        )
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Aitia")
+            .setSubtitle("Authenticate to access notes, stack traces, and logs")
+            .setNegativeButtonText("Use PIN")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(promptInfo)
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -81,7 +141,7 @@ fun AppLockScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = if (isError) "Incorrect PIN. Try again." else "Enter your PIN to access developer notes & logs",
+                text = statusMessage ?: if (isError) "Incorrect PIN. Try again." else "Enter your PIN to access developer notes & logs",
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (isError) StatusBlocked else MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -90,7 +150,7 @@ fun AppLockScreen(
 
             // PIN Dots
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val maxLen = java.lang.Math.max(4, if (enteredPin.length < 8) enteredPin.length + 1 else 8)
+                val maxLen = java.lang.Math.max(4, if (enteredPin.length < 6) enteredPin.length + 1 else 6)
                 for (i in 0 until maxLen) {
                     val isFilled = i < enteredPin.length
                     Box(
@@ -131,23 +191,23 @@ fun AppLockScreen(
                                             if (enteredPin.isNotEmpty()) {
                                                 enteredPin = enteredPin.dropLast(1)
                                                 isError = false
+                                                statusMessage = null
                                             }
                                         }
-                                        "BIO" -> {
-                                            // Biometric shortcut simulation / trigger
-                                            haptic.success()
-                                            onUnlocked()
-                                        }
+                                        "BIO" -> triggerBiometricPrompt()
                                         else -> {
-                                            if (enteredPin.length < 8) {
+                                            if (enteredPin.length < 6) {
                                                 val newPin = enteredPin + key
                                                 enteredPin = newPin
+                                                statusMessage = null
+                                                isError = false
                                                 if (SecurityUtil.hashPin(newPin) == correctPin) {
                                                     haptic.success()
                                                     onUnlocked()
-                                                } else if (newPin.length >= 8) {
+                                                } else if (newPin.length >= 6) {
                                                     haptic.warning()
                                                     isError = true
+                                                    statusMessage = "Incorrect PIN. Try again."
                                                     enteredPin = ""
                                                 }
                                             }

@@ -5,6 +5,7 @@ import com.aitia.app.domain.model.Issue
 import com.aitia.app.domain.model.IssueStatus
 import com.aitia.app.domain.model.IssueType
 import com.aitia.app.domain.model.Priority
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,7 +13,7 @@ import org.junit.Test
 class LocalAiDebugAssistantTest {
 
     @Test
-    fun testAnalyzeIssueGeneratesDiagnosisAndCodeSnippet() {
+    fun testAnalyzeIssueGeneratesDiagnosisAndCodeSnippet() = runTest {
         val issue = Issue(
             id = 42,
             title = "App crashes on profile edit",
@@ -26,7 +27,7 @@ class LocalAiDebugAssistantTest {
             sourceLine = "128"
         )
 
-        val analysis = LocalAiDebugAssistant.analyzeIssue(issue)
+        val analysis = LocalAiDebugAssistant.analyzeIssue(issue, "")
 
         assertNotNull(analysis)
         assertTrue(analysis.text.contains("AI Defect Diagnosis"))
@@ -36,7 +37,7 @@ class LocalAiDebugAssistantTest {
     }
 
     @Test
-    fun testGenerateUnitTestProducesExecutableJUnitTest() {
+    fun testGenerateUnitTestProducesExecutableJUnitTest() = runTest {
         val issue = Issue(
             id = 88,
             title = "IndexOutOfBoundsException when list is empty",
@@ -57,7 +58,7 @@ class LocalAiDebugAssistantTest {
     }
 
     @Test
-    fun testAnswerUserQueryHandlesConversationalRequests() {
+    fun testAnswerUserQueryHandlesConversationalRequests() = runTest {
         val issue = Issue(
             id = 10,
             title = "Database constraint failure",
@@ -67,13 +68,13 @@ class LocalAiDebugAssistantTest {
             exceptionType = "SQLiteConstraintException"
         )
 
-        val testQueryResponse = LocalAiDebugAssistant.answerUserQuery("Can you write a unit test for this?", issue)
+        val testQueryResponse = LocalAiDebugAssistant.answerUserQuery("Can you write a unit test for this?", issue, "")
         assertTrue(testQueryResponse.codeSnippet?.contains("@Test") == true)
 
-        val eli5QueryResponse = LocalAiDebugAssistant.answerUserQuery("Explain this in plain English (ELI5)", issue)
+        val eli5QueryResponse = LocalAiDebugAssistant.answerUserQuery("Explain this in plain English (ELI5)", issue, "")
         assertTrue(eli5QueryResponse.text.contains("Plain English"))
 
-        val codeFixResponse = LocalAiDebugAssistant.answerUserQuery("How to fix this code?", issue)
+        val codeFixResponse = LocalAiDebugAssistant.answerUserQuery("How to fix this code?", issue, "")
         assertNotNull(codeFixResponse.codeSnippet)
     }
 }

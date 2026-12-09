@@ -1,6 +1,7 @@
 package com.aitia.app.ui.components
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -62,13 +63,21 @@ import java.io.File
 
 @Composable
 fun VisualRegressionCompareDialog(
-    actualImageFile: File,
+    actualImageUri: String,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
 
-    val actualBitmap = remember(actualImageFile) {
-        BitmapFactory.decodeFile(actualImageFile.absolutePath)
+    val actualBitmap = remember(actualImageUri) {
+        runCatching {
+            if (actualImageUri.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(actualImageUri))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            } else {
+                BitmapFactory.decodeFile(actualImageUri.removePrefix("file://"))
+            }
+        }.getOrNull()
     }
 
     var expectedBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }

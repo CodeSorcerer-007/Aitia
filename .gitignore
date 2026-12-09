@@ -8,6 +8,8 @@
 .externalNativeBuild
 .cxx
 *.apk
+!releases/*.apk
 *.aab
 /app/build/
 /app/schemas/
+/brag-output/

@@ -20,6 +20,9 @@ import com.aitia.app.domain.model.RelatedIssue
 import com.aitia.app.domain.model.RelationshipType
 import com.aitia.app.domain.model.TimelineEvent
 import com.aitia.app.domain.parser.StackTraceParser
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,9 +55,16 @@ class IssueDetailViewModel @Inject constructor(
 
     private val _issueId = MutableStateFlow<Long?>(null)
     private val _isEditing = MutableStateFlow(false)
+    // Optimistic draft buffer prevents Room re-emissions from dropping keystrokes mid-typing.
+    private val _draftIssue = MutableStateFlow<Issue?>(null)
+    private var saveDraftJob: Job? = null
 
     fun setIssueId(id: Long) {
-        _issueId.value = id
+        if (_issueId.value != id) {
+            flushPendingDraft()
+            _draftIssue.value = null
+            _issueId.value = id
+        }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -63,10 +74,12 @@ class IssueDetailViewModel @Inject constructor(
         } else {
             combine(
                 issueRepository.observeIssueById(id),
+                _draftIssue,
                 _isEditing
-            ) { issue, isEditing ->
+            ) { dbIssue, draft, isEditing ->
+                val effective = if (draft != null && draft.id == id) draft else dbIssue
                 IssueDetailUiState(
-                    issue = issue,
+                    issue = effective,
                     isEditing = isEditing,
                     isLoading = false
                 )
@@ -110,23 +123,50 @@ class IssueDetailViewModel @Inject constructor(
     fun getGithubPat(): String = settingsRepository.getGithubPat()
     fun getDefaultRepo(): String = settingsRepository.getDefaultRepo()
 
+    private fun flushPendingDraft() {
+        val draft = _draftIssue.value ?: return
+        saveDraftJob?.cancel()
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                issueRepository.saveIssue(draft)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        flushPendingDraft()
+        super.onCleared()
+    }
+
     fun updateStatus(newStatus: IssueStatus) {
         val id = _issueId.value ?: return
+        saveDraftJob?.cancel()
+        val pending = _draftIssue.value
+        _draftIssue.value = pending?.copy(status = newStatus)
         viewModelScope.launch {
+            if (pending != null) {
+                issueRepository.saveIssue(pending)
+            }
             issueRepository.updateStatus(id, newStatus)
+            _draftIssue.value = null
         }
     }
 
     fun updateIssueField(updateBlock: (Issue) -> Issue) {
-        val current = uiState.value.issue ?: return
+        val current = _draftIssue.value ?: uiState.value.issue ?: return
         val updated = updateBlock(current)
-        viewModelScope.launch {
+        _draftIssue.value = updated
+        saveDraftJob?.cancel()
+        saveDraftJob = viewModelScope.launch {
+            delay(250)
             issueRepository.saveIssue(updated)
+            _draftIssue.value = null
         }
     }
 
     fun togglePinned() {
         val current = uiState.value.issue ?: return
+        _draftIssue.value = _draftIssue.value?.copy(isPinned = !current.isPinned)
         viewModelScope.launch {
             issueRepository.togglePinned(current.id, !current.isPinned)
         }
@@ -134,6 +174,7 @@ class IssueDetailViewModel @Inject constructor(
 
     fun toggleArchived() {
         val current = uiState.value.issue ?: return
+        _draftIssue.value = _draftIssue.value?.copy(isArchived = !current.isArchived)
         viewModelScope.launch {
             issueRepository.toggleArchived(current.id, !current.isArchived)
         }
@@ -141,6 +182,8 @@ class IssueDetailViewModel @Inject constructor(
 
     fun deleteIssue(onComplete: () -> Unit) {
         val current = uiState.value.issue ?: return
+        saveDraftJob?.cancel()
+        _draftIssue.value = null
         viewModelScope.launch {
             issueRepository.deleteIssue(current)
             onComplete()
@@ -220,8 +263,9 @@ class IssueDetailViewModel @Inject constructor(
     }
 
     fun parseLogsAndAutoPopulate() {
-        val current = uiState.value.issue ?: return
+        val current = _draftIssue.value ?: uiState.value.issue ?: return
         if (current.technicalDetails.isBlank()) return
+        saveDraftJob?.cancel()
         viewModelScope.launch {
             val parsed = StackTraceParser.parse(current.technicalDetails)
             if (parsed.isParsed) {
@@ -231,18 +275,21 @@ class IssueDetailViewModel @Inject constructor(
                     sourceFile = parsed.sourceFile ?: current.sourceFile,
                     sourceLine = parsed.sourceLine ?: current.sourceLine
                 )
+                _draftIssue.value = updated
                 issueRepository.saveIssue(updated)
+                _draftIssue.value = null
             }
         }
     }
 
     fun generateMarkdownReport(): String {
-        val current = uiState.value.issue ?: return ""
+        val current = _draftIssue.value ?: uiState.value.issue ?: return ""
         return backupExportRepository.generateMarkdownReport(listOf(current), current.projectName ?: "Aitia Bug Report")
     }
 
     fun harvestLogcatToTechnicalDetails() {
-        val current = uiState.value.issue ?: return
+        val current = _draftIssue.value ?: uiState.value.issue ?: return
+        saveDraftJob?.cancel()
         viewModelScope.launch {
             val logs = com.aitia.app.util.LogcatHarvester.harvestRecentLogs(100)
             val updatedTech = if (current.technicalDetails.isBlank()) logs else "${current.technicalDetails}\n\n// --- Logcat Dump ---\n$logs"
@@ -254,17 +301,23 @@ class IssueDetailViewModel @Inject constructor(
                 sourceFile = parsed.sourceFile ?: current.sourceFile,
                 sourceLine = parsed.sourceLine ?: current.sourceLine
             )
+            _draftIssue.value = updated
             issueRepository.saveIssue(updated)
+            _draftIssue.value = null
         }
     }
 
     fun appendDeviceVitals(context: android.content.Context) {
-        val current = uiState.value.issue ?: return
+        val current = _draftIssue.value ?: uiState.value.issue ?: return
+        saveDraftJob?.cancel()
         val vitals = com.aitia.app.util.DeviceVitalsHarvester.capture(context)
         val vitalsMd = com.aitia.app.util.DeviceVitalsHarvester.formatMarkdown(vitals)
         val updatedTech = if (current.technicalDetails.isBlank()) vitalsMd else "$vitalsMd\n\n${current.technicalDetails}"
+        val updated = current.copy(technicalDetails = updatedTech)
+        _draftIssue.value = updated
         viewModelScope.launch {
-            issueRepository.saveIssue(current.copy(technicalDetails = updatedTech))
+            issueRepository.saveIssue(updated)
+            _draftIssue.value = null
         }
     }
 }

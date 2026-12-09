@@ -1,8 +1,14 @@
 package com.aitia.app.ui.detail
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -178,10 +184,8 @@ fun IssueDetailScreen(
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddNoteDialog by remember { mutableStateOf(false) }
-    var showAddRelationDialog by remember { mutableStateOf(false) }
     var showAddTagDialog by remember { mutableStateOf(false) }
     var viewingAttachment by remember { mutableStateOf<Attachment?>(null) }
-    var showResolutionPrompt by remember { mutableStateOf(false) }
     var showConfetti by remember { mutableStateOf(false) }
     var showMagicToolkit by remember { mutableStateOf(false) }
     var showTourDialog by remember { mutableStateOf(false) }
@@ -193,7 +197,7 @@ fun IssueDetailScreen(
     var showCameraCaptureDialog by remember { mutableStateOf(false) }
     var showScanOcrDialog by remember { mutableStateOf(false) }
     var showVisualRegressionDialog by remember { mutableStateOf(false) }
-    var regressionActualImageFile by remember { mutableStateOf<File?>(null) }
+    var regressionActualImageUri by remember { mutableStateOf<String?>(null) }
     var showVoiceStepsDialog by remember { mutableStateOf(false) }
     var showAudioRecorderDialog by remember { mutableStateOf(false) }
     var showCurlInspectorDialog by remember { mutableStateOf(false) }
@@ -393,7 +397,6 @@ fun IssueDetailScreen(
                                     haptic.success()
                                     SoundEffectHelper.playCelebrationChime(scope)
                                     showConfetti = true
-                                    showResolutionPrompt = true
                                     Toast.makeText(context, "🎉 Bug Squashed! Great job!", Toast.LENGTH_SHORT).show()
                                 }
                             }
@@ -886,9 +889,7 @@ fun IssueDetailScreen(
                                         Button(
                                             onClick = {
                                                 val existingImage = attachments.firstOrNull { it.isImage }
-                                                if (existingImage != null) {
-                                                    regressionActualImageFile = File(existingImage.uriPath.removePrefix("file://"))
-                                                }
+                                                regressionActualImageUri = existingImage?.uriPath
                                                 showVisualRegressionDialog = true
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF21262D)),
@@ -1080,7 +1081,7 @@ fun IssueDetailScreen(
                                                     )
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Text(
-                                                        text = "${event.description} • ${DateFormatter.formatAbsolute(event.timestamp)}",
+                                                        text = "${event.description.ifBlank { event.title }} • ${DateFormatter.formatAbsolute(event.timestamp)}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -1094,7 +1095,7 @@ fun IssueDetailScreen(
                     }
 
                     item {
-                        Spacer(modifier = Modifier.height(60.dp))
+                        Spacer(modifier = Modifier.height(88.dp))
                     }
                 }
             }
@@ -1120,9 +1121,7 @@ fun IssueDetailScreen(
             onLaunchAudioGlitch = { showAudioRecorderDialog = true },
             onLaunchVisualCompare = {
                 val existingImage = attachments.firstOrNull { it.isImage }
-                if (existingImage != null) {
-                    regressionActualImageFile = File(existingImage.uriPath.removePrefix("file://"))
-                }
+                regressionActualImageUri = existingImage?.uriPath
                 showVisualRegressionDialog = true
             },
             onSnapshotVitals = {
@@ -1209,16 +1208,99 @@ fun IssueDetailScreen(
     }
 
     if (showVisualRegressionDialog) {
-        val imageFile = regressionActualImageFile
-        if (imageFile != null && imageFile.exists()) {
+        val imageUri = regressionActualImageUri
+        if (!imageUri.isNullOrBlank()) {
             VisualRegressionCompareDialog(
-                actualImageFile = imageFile,
+                actualImageUri = imageUri,
                 onDismiss = { showVisualRegressionDialog = false }
             )
         } else {
             Toast.makeText(context, "Please attach or take a bug screenshot first to compare against design.", Toast.LENGTH_LONG).show()
             showVisualRegressionDialog = false
         }
+    }
+
+    viewingAttachment?.let { attachment ->
+        AlertDialog(
+            onDismissRequest = { viewingAttachment = null },
+            title = { Text(attachment.filename, maxLines = 1) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${attachment.mimeType} · ${attachment.formattedSize}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (attachment.isImage) {
+                        var previewBitmap by remember(attachment.uriPath) {
+                            mutableStateOf<android.graphics.Bitmap?>(null)
+                        }
+                        LaunchedEffect(attachment.uriPath) {
+                            previewBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                                    if (attachment.uriPath.startsWith("content://")) {
+                                        context.contentResolver.openInputStream(Uri.parse(attachment.uriPath))?.use {
+                                            BitmapFactory.decodeStream(it, null, opts)
+                                        }
+                                    } else {
+                                        BitmapFactory.decodeFile(attachment.uriPath.removePrefix("file://"), opts)
+                                    }
+                                }.getOrNull()
+                            }
+                        }
+                        val loadedPreview = previewBitmap
+                        if (loadedPreview != null) {
+                            Image(
+                                bitmap = loadedPreview.asImageBitmap(),
+                                contentDescription = attachment.filename,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(260.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Text("Preview unavailable for this image file.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text("Tap Open to inspect this attachment with an external app.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        runCatching {
+                            val uri = if (attachment.uriPath.startsWith("content://")) {
+                                Uri.parse(attachment.uriPath)
+                            } else {
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    File(attachment.uriPath.removePrefix("file://"))
+                                )
+                            }
+                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, attachment.mimeType)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(viewIntent, "Open Attachment"))
+                        }.onFailure {
+                            Toast.makeText(context, "Unable to open attachment externally.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AitiaBlue)
+                ) {
+                    Text("Open")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewingAttachment = null }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (showVoiceStepsDialog) {

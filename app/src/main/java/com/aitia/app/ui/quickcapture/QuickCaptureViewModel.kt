@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import android.net.Uri
+import java.io.File
 import java.time.Instant
 import javax.inject.Inject
 
@@ -41,6 +43,7 @@ data class QuickCaptureUiState(
     val environments: List<EnvironmentProfile> = emptyList(),
     val activeSession: TestingSession? = null,
     val duplicateMatches: List<DuplicateMatch> = emptyList(),
+    val pendingAttachmentFile: File? = null,
     val isSaving: Boolean = false
 )
 
@@ -60,6 +63,7 @@ class QuickCaptureViewModel @Inject constructor(
     private val _selectedEnvironmentId = MutableStateFlow<Long?>(null)
     private val _screenArea = MutableStateFlow("")
     private val _duplicateMatches = MutableStateFlow<List<DuplicateMatch>>(emptyList())
+    private val _pendingAttachmentFile = MutableStateFlow<File?>(null)
     private val _isSaving = MutableStateFlow(false)
 
     private var duplicateCheckJob: Job? = null
@@ -93,6 +97,7 @@ class QuickCaptureViewModel @Inject constructor(
         environmentRepository.getAllEnvironments(),
         sessionRepository.getActiveSession(),
         _duplicateMatches,
+        _pendingAttachmentFile,
         _isSaving
     ) { args ->
         val title = args[0] as String
@@ -108,7 +113,8 @@ class QuickCaptureViewModel @Inject constructor(
         val activeSession = args[8] as TestingSession?
         @Suppress("UNCHECKED_CAST")
         val duplicates = args[9] as List<DuplicateMatch>
-        val isSaving = args[10] as Boolean
+        val pendingFile = args[10] as File?
+        val isSaving = args[11] as Boolean
 
         QuickCaptureUiState(
             title = title,
@@ -121,6 +127,7 @@ class QuickCaptureViewModel @Inject constructor(
             environments = environments,
             activeSession = activeSession,
             duplicateMatches = duplicates,
+            pendingAttachmentFile = pendingFile,
             isSaving = isSaving
         )
     }.stateIn(
@@ -180,6 +187,10 @@ class QuickCaptureViewModel @Inject constructor(
         _screenArea.value = screen
     }
 
+    fun setPendingAttachment(file: File?) {
+        _pendingAttachmentFile.value = file
+    }
+
     fun saveIssue(onComplete: (Long) -> Unit) {
         val titleText = _title.value.trim()
         if (titleText.isBlank()) return
@@ -205,6 +216,18 @@ class QuickCaptureViewModel @Inject constructor(
 
             val newId = issueRepository.saveIssue(newIssue)
 
+            _pendingAttachmentFile.value?.let { file ->
+                if (file.exists()) {
+                    issueRepository.addAttachment(
+                        issueId = newId,
+                        uriPath = Uri.fromFile(file).toString(),
+                        filename = file.name,
+                        mimeType = "image/png",
+                        sizeBytes = file.length()
+                    )
+                }
+            }
+
             // Auto-tag with suggested tags
             triageResult.suggestedTags.forEach { tag ->
                 issueRepository.addTagToIssue(newId, tag)
@@ -214,6 +237,7 @@ class QuickCaptureViewModel @Inject constructor(
             preferencesRepository.setQuickCaptureDraft("")
             _title.value = ""
             _screenArea.value = ""
+            _pendingAttachmentFile.value = null
             _duplicateMatches.value = emptyList()
             _isSaving.value = false
             onComplete(newId)

@@ -1,6 +1,7 @@
 package com.aitia.app
 
 import com.aitia.app.domain.parser.StackTraceParser
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -9,7 +10,7 @@ import org.junit.Test
 class StackTraceParserTest {
 
     @Test
-    fun testParseStandardFatalException() {
+    fun testParseStandardFatalException() = runTest {
         val stackTrace = """
             FATAL EXCEPTION: main
             Process: com.example.weather, PID: 18420
@@ -30,7 +31,7 @@ class StackTraceParserTest {
     }
 
     @Test
-    fun testParseNullPointerException() {
+    fun testParseNullPointerException() = runTest {
         val stackTrace = """
             java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference
                 at com.example.weather.HomeFragment.onViewCreated(HomeFragment.kt:54)
@@ -45,7 +46,7 @@ class StackTraceParserTest {
     }
 
     @Test
-    fun testEmptyStackTraceReturnsUnparsed() {
+    fun testEmptyStackTraceReturnsUnparsed() = runTest {
         val result = StackTraceParser.parse("")
         assertTrue(!result.isParsed)
     }

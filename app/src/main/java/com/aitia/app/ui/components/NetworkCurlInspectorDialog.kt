@@ -86,7 +86,10 @@ fun NetworkCurlInspectorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(imageVector = Icons.Default.Terminal, contentDescription = null, tint = Color(0xFF00FF88), modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Network Payload & cURL Inspector", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
